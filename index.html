@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zip Guard Pro | Binary Inspector</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .animate-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-center p-6">
+
+    <div class="max-w-xl w-full space-y-8">
+        <!-- Header -->
+        <div class="text-center space-y-3">
+            <div class="inline-flex items-center space-x-2 bg-emerald-500/10 border border-emerald-500/20 px-3 py-1 rounded-full text-emerald-400 text-xs font-bold uppercase tracking-widest">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                <span>High Integrity Mode</span>
+            </div>
+            <h1 class="text-4xl font-black text-white tracking-tight italic uppercase">Zip Guard Pro</h1>
+            <p class="text-slate-400 font-medium text-sm">Binary inspection with Linux & Windows support.</p>
+        </div>
+
+        <!-- Drop Zone -->
+        <div id="dropZone" class="relative cursor-pointer border-2 border-dashed border-slate-700 bg-slate-900/50 rounded-3xl p-16 transition-all duration-300 flex flex-col items-center justify-center space-y-6 hover:border-slate-500 hover:bg-slate-900 group">
+            <input type="file" id="fileInput" class="hidden" accept=".zip">
+            <div class="p-6 rounded-2xl bg-slate-800 group-hover:bg-slate-700 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-10 h-10 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="text-center">
+                <p class="text-xl font-bold text-white">Upload .zip File</p>
+                <p class="text-slate-500 italic text-sm">Strict validation & deep inspection</p>
+            </div>
+        </div>
+
+        <!-- Results Area -->
+        <div id="resultCard" class="hidden rounded-3xl shadow-2xl border overflow-hidden animate-in">
+            <div class="p-8 flex items-start space-x-6">
+                <div id="resultIcon" class="flex-shrink-0 pt-1"></div>
+                <div class="flex-1 space-y-2">
+                    <h3 id="resultTitle" class="text-2xl font-black"></h3>
+                    <p id="resultMessage" class="leading-relaxed font-medium text-sm"></p>
+                </div>
+            </div>
+            <div id="resultFooter" class="p-4 border-t flex space-x-8 justify-center">
+                <div class="text-center">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Entries</p>
+                    <p id="fileEntries" class="text-sm font-mono text-slate-200">-</p>
+                </div>
+                <div class="text-center">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase tracking-widest">Header</p>
+                    <p id="fileHeader" class="text-sm font-mono text-slate-200">-</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Info Footer -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+            <div class="flex items-center space-x-2 text-slate-300 text-sm font-bold mb-3">
+                <div class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                <span>Logic Summary:</span>
+            </div>
+            <p class="text-xs text-slate-500 italic leading-relaxed">
+                Rejects missing <strong>EOCD records</strong>. Warns for <strong>Data Descriptors</strong> (typical in Ubuntu) but permits them if the disk number is 0. Blocks <strong>ZIP Bombs</strong> and non-zip extensions.
+            </p>
+        </div>
+    </div>
+
+    <script>
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const resultCard = document.getElementById('resultCard');
+        const resultTitle = document.getElementById('resultTitle');
+        const resultMessage = document.getElementById('resultMessage');
+        const resultIcon = document.getElementById('resultIcon');
+        const resultFooter = document.getElementById('resultFooter');
+        const fileEntries = document.getElementById('fileEntries');
+        const fileHeader = document.getElementById('fileHeader');
+
+        dropZone.onclick = () => fileInput.click();
+        
+        dropZone.ondragover = (e) => {
+            e.preventDefault();
+            dropZone.classList.add('border-emerald-500', 'bg-emerald-500/5', 'scale-105');
+        };
+
+        dropZone.ondragleave = () => {
+            dropZone.classList.remove('border-emerald-500', 'bg-emerald-500/5', 'scale-105');
+        };
+
+        dropZone.ondrop = (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('border-emerald-500', 'bg-emerald-500/5', 'scale-105');
+            if (e.dataTransfer.files[0]) verifyZip(e.dataTransfer.files[0]);
+        };
+
+        fileInput.onchange = (e) => {
+            if (e.target.files[0]) verifyZip(e.target.files[0]);
+        };
+
+        async function readSlice(file, start, end) {
+            const blob = file.slice(start, end);
+            return await blob.arrayBuffer();
+        }
+
+        async function verifyZip(file) {
+            resultCard.classList.remove('hidden');
+            
+            try {
+                // 1. Extension Guard
+                if (!file.name.toLowerCase().endsWith('.zip')) {
+                    showResult('error', 'Unsupported Extension', 'Security Policy: Only files ending strictly in ".zip" are allowed.');
+                    return;
+                }
+
+                // 2. Header Verification
+                const headerBuffer = await readSlice(file, 0, 4);
+                const header = new Uint8Array(headerBuffer);
+                const headerHex = Array.from(header).map(b => b.toString(16).padStart(2, '0')).join(' ').toUpperCase();
+
+                if (headerHex !== "50 4B 03 04" && headerHex !== "50 4B 05 06") {
+                    showResult('error', 'Binary Mismatch', `Header (${headerHex}) is invalid. This may be a different file type renamed to .zip.`);
+                    return;
+                }
+
+                // 3. EOCD Search
+                const scanSize = Math.min(file.size, 65536);
+                const tailBuffer = await readSlice(file, file.size - scanSize, file.size);
+                const tail = new Uint8Array(tailBuffer);
+                let eocdPos = -1;
+                for (let i = tail.length - 4; i >= 0; i--) {
+                    if (tail[i] === 0x50 && tail[i+1] === 0x4b && tail[i+2] === 0x05 && tail[i+3] === 0x06) {
+                        eocdPos = i;
+                        break;
+                    }
+                }
+
+                if (eocdPos === -1) {
+                    showResult('error', 'Broken Archive', 'Fatal: End of Central Directory (EOCD) is missing. File is truncated or split.');
+                    return;
+                }
+
+                // 4. Disk Check
+                const view = new DataView(tailBuffer);
+                const diskNumber = view.getUint16(eocdPos + 4, true);
+                const totalEntries = view.getUint16(eocdPos + 10, true);
+
+                if (diskNumber !== 0) {
+                    showResult('error', 'Multi-Part Detected', 'This is a split volume. Only standalone single-volume ZIPs are permitted.');
+                    return;
+                }
+
+                // 5. ZIP Bomb check
+                if (totalEntries > 2000 && file.size < 100000) {
+                    showResult('error', 'Security Alert: ZIP Bomb', `Abnormally high entry count (${totalEntries}) relative to size.`);
+                    return;
+                }
+
+                // 6. Data Descriptors Check
+                let hasDataDescriptor = false;
+                for (let i = 0; i < tail.length - 4; i++) {
+                    if (tail[i] === 0x50 && tail[i+1] === 0x4b && tail[i+2] === 0x07 && tail[i+3] === 0x08) {
+                        hasDataDescriptor = true;
+                        break;
+                    }
+                }
+
+                showResult('success', 
+                    hasDataDescriptor ? 'Valid (Streamed)' : 'Security Scan Passed', 
+                    hasDataDescriptor ? 'Verified single volume. Note: Uses PK 07 08 (Linux default), which is safe.' : 'Binary headers and EOCD signatures verified.',
+                    totalEntries, 
+                    headerHex
+                );
+
+            } catch (err) {
+                showResult('error', 'Scanner Error', 'Inspection failed.');
+            }
+        }
+
+        function showResult(type, title, msg, entries = '-', hex = '-') {
+            const isSuccess = type === 'success';
+            
+            resultCard.className = `rounded-3xl shadow-2xl border overflow-hidden animate-in ${
+                isSuccess ? 'bg-emerald-950/20 border-emerald-500/40' : 'bg-red-950/20 border-red-500/40'
+            }`;
+            
+            resultTitle.innerText = title;
+            resultTitle.className = `text-2xl font-black ${isSuccess ? 'text-emerald-400' : 'text-red-500'}`;
+            
+            resultMessage.innerText = msg;
+            resultMessage.className = `leading-relaxed font-medium text-sm ${isSuccess ? 'text-emerald-100' : 'text-red-100'}`;
+            
+            fileEntries.innerText = entries;
+            fileHeader.innerText = hex;
+
+            resultFooter.className = `p-4 border-t flex space-x-8 justify-center ${
+                isSuccess ? 'bg-emerald-500/10 border-emerald-500/20' : 'bg-red-500/10 border-red-500/20'
+            }`;
+
+            resultIcon.innerHTML = isSuccess 
+                ? `<svg xmlns="http://www.w3.org/2000/svg" class="w-12 h-12 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>`
+                : `<svg xmlns="http://www.w3.org/2000/svg" class="w-12 h-12 text-red-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+        }
+    </script>
+</body>
+</html>
